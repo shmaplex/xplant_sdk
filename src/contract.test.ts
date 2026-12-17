@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { XPlantClient, XPlantError } from "./index.js";
+import { MAX_BULK_DELETE, XPlantClient, XPlantError } from "./index.js";
 import { fakeXPlant, V1_ENDPOINTS, type FakeXPlant } from "./testing/fake-xplant.js";
 
 /**
@@ -39,6 +39,21 @@ interface Invocation {
 const INVOCATIONS: Invocation[] = [
   { name: "me.get", expect: "GET /api/v1/me", call: (c) => c.me.get() },
   { name: "workspaces.list", expect: "GET /api/v1/workspaces", call: (c) => c.workspaces.list() },
+  { name: "members.list", expect: "GET /api/v1/members", call: (c) => c.members.list() },
+  {
+    name: "customFieldDefinitions.list",
+    expect: "GET /api/v1/custom-field-definitions",
+    call: (c) => c.customFieldDefinitions.list({ entity_type: "explant" }),
+  },
+  {
+    name: "customFieldDefinitions.create",
+    expect: "POST /api/v1/custom-field-definitions",
+    call: (c, o) =>
+      c.customFieldDefinitions.create(
+        { entity_type: "explant_media_link", key: "rating", label: "Rating", field_type: "select", select_options: ["A", "B"] },
+        o,
+      ),
+  },
 
   { name: "plants.list", expect: "GET /api/v1/plants", call: (c) => c.plants.list({ limit: 10 }) },
   { name: "plants.get", expect: "GET /api/v1/plants/{id}", call: (c) => c.plants.get("p1") },
@@ -56,6 +71,78 @@ const INVOCATIONS: Invocation[] = [
     name: "plants.update",
     expect: "PATCH /api/v1/plants/{id}",
     call: (c, o) => c.plants.update("p1", { status: "in_culture" }, o),
+  },
+  {
+    name: "plants.delete",
+    expect: "DELETE /api/v1/plants/{id}",
+    call: (c, o) => c.plants.delete("p1", { reason: "Duplicate import" }, o),
+  },
+  {
+    name: "plants.bulkDelete",
+    expect: "POST /api/v1/plants/bulk-delete",
+    call: (c, o) => c.plants.bulkDelete({ ids: ["p1", "p2"], reason: "Trial data" }, o),
+  },
+
+  { name: "crosses.list", expect: "GET /api/v1/crosses", call: (c) => c.crosses.list({ limit: 10 }) },
+  { name: "crosses.get", expect: "GET /api/v1/crosses/{id}", call: (c) => c.crosses.get("x1") },
+  {
+    name: "crosses.findByCode",
+    expect: "GET /api/v1/crosses",
+    call: (c) => c.crosses.findByCode("X-2026-014"),
+  },
+  {
+    name: "crosses.create",
+    expect: "POST /api/v1/crosses",
+    call: (c, o) =>
+      c.crosses.create({ cross_code: "X-2026-014", seed_parent_plant_id: "p1", pollen_parent_label: "Rex" }, o),
+  },
+  {
+    name: "crosses.update",
+    expect: "PATCH /api/v1/crosses/{id}",
+    call: (c, o) => c.crosses.update("x1", { capsule_harvest_kind: "green_pod" }, o),
+  },
+  {
+    name: "crosses.linkProgeny",
+    expect: "POST /api/v1/crosses/{id}/progeny",
+    call: (c, o) => c.crosses.linkProgeny("x1", "p9", o),
+  },
+  {
+    name: "crosses.unlinkProgeny",
+    expect: "DELETE /api/v1/crosses/{id}/progeny/{plantId}",
+    call: (c, o) => c.crosses.unlinkProgeny("x1", "p9", o),
+  },
+
+  { name: "explantTypes.list", expect: "GET /api/v1/explant-types", call: (c) => c.explantTypes.list() },
+  {
+    name: "explants.delete",
+    expect: "DELETE /api/v1/explants/{id}",
+    call: (c, o) => c.explants.delete("e1", undefined, o),
+  },
+  {
+    name: "explants.bulkDelete",
+    expect: "POST /api/v1/explants/bulk-delete",
+    call: (c, o) => c.explants.bulkDelete({ ids: ["e1"] }, o),
+  },
+  {
+    name: "explants.listMediaLinks",
+    expect: "GET /api/v1/explants/{id}/media-links",
+    call: (c) => c.explants.listMediaLinks("e1", { limit: 10 }),
+  },
+  {
+    name: "explants.createMediaLink",
+    expect: "POST /api/v1/explants/{id}/media-links",
+    call: (c, o) =>
+      c.explants.createMediaLink("e1", { media_recipe_id: "m1", vessel_count: 12, custom_fields: { rating: "A" } }, o),
+  },
+  {
+    name: "explants.updateMediaLink",
+    expect: "PATCH /api/v1/explants/{id}/media-links/{linkId}",
+    call: (c, o) => c.explants.updateMediaLink("e1", "l1", { plantlet_count: 48 }, o),
+  },
+  {
+    name: "explants.removeMediaLink",
+    expect: "DELETE /api/v1/explants/{id}/media-links/{linkId}",
+    call: (c, o) => c.explants.removeMediaLink("e1", "l1", o),
   },
   {
     name: "explants.create",
@@ -415,7 +502,7 @@ describe("every SDK method reaches a route that exists", () => {
       .map(([name]) => [name, (c as unknown as Record<string, unknown>)[name]] as const)
       .filter(([, value]) => value?.constructor?.name.endsWith("Resource"));
 
-    expect(resources.length).toBeGreaterThanOrEqual(15);
+    expect(resources.length).toBeGreaterThanOrEqual(25);
 
     const exposed = resources.flatMap(([name, resource]) =>
       Object.getOwnPropertyNames(Object.getPrototypeOf(resource))
@@ -556,6 +643,121 @@ describe("the SDK sends what the routes read", () => {
 
     expect(found).toBeNull();
     expect(server.calls[0].query.get("externalId")).toBe("LINE-0412");
+  });
+
+  it("looks up a cross code with the route's camelCase parameter", async () => {
+    const server = fakeXPlant({ responses: { "GET /api/v1/crosses": [] } });
+    const found = await client({ fetch: server.fetch }).crosses.findByCode("X-2026-014");
+
+    expect(found).toBeNull();
+    expect(server.calls[0].query.get("crossCode")).toBe("X-2026-014");
+  });
+
+  it("names the kind of record when it lists custom field definitions", async () => {
+    const server = fakeXPlant({ responses: { "GET /api/v1/custom-field-definitions": [] } });
+    await client({ fetch: server.fetch }).customFieldDefinitions.list({ entity_type: "explant_media_link" });
+
+    expect(server.calls[0].query.get("entity_type")).toBe("explant_media_link");
+  });
+
+  it("links progeny by the plant's id in the body, and unlinks by the path", async () => {
+    const server = fakeXPlant();
+    const c = client({ fetch: server.fetch });
+    await c.crosses.linkProgeny("x1", "p9");
+    await c.crosses.unlinkProgeny("x1", "p9");
+
+    expect(server.calls[0].path).toBe("/api/v1/crosses/x1/progeny");
+    expect(server.calls[0].body).toEqual({ plant_id: "p9" });
+    expect(server.calls[1].path).toBe("/api/v1/crosses/x1/progeny/p9");
+    expect(server.calls[1].body).toBeNull();
+  });
+
+  it("sends a delete's reason as its body, and no body without one", async () => {
+    // The routes refuse a field they do not take, so the body carries the
+    // reason and nothing else.
+    const server = fakeXPlant();
+    const c = client({ fetch: server.fetch });
+    await c.plants.delete("p1");
+    await c.plants.delete("p1", { reason: "Duplicate import" });
+    await c.explants.delete("e1", {});
+    await c.explants.delete("e1", { reason: "Contaminated" });
+
+    expect(server.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      "DELETE /api/v1/plants/p1",
+      "DELETE /api/v1/plants/p1",
+      "DELETE /api/v1/explants/e1",
+      "DELETE /api/v1/explants/e1",
+    ]);
+    expect(server.calls.map((call) => call.body)).toEqual([
+      null,
+      { reason: "Duplicate import" },
+      null,
+      { reason: "Contaminated" },
+    ]);
+  });
+
+  it("sends a bulk delete's ids and reason as given", async () => {
+    const server = fakeXPlant();
+    await client({ fetch: server.fetch }).explants.bulkDelete({ ids: ["e1", "e2"], reason: "Trial data" });
+
+    expect(server.calls[0].path).toBe("/api/v1/explants/bulk-delete");
+    expect(server.calls[0].body).toEqual({ ids: ["e1", "e2"], reason: "Trial data" });
+  });
+
+  it("refuses a bulk delete of no ids, or more than 200, before sending it", async () => {
+    const server = fakeXPlant();
+    const c = client({ fetch: server.fetch });
+    const tooMany = Array.from({ length: MAX_BULK_DELETE + 1 }, (_, i) => `id-${i}`);
+
+    await expect(c.plants.bulkDelete({ ids: [] })).rejects.toBeInstanceOf(RangeError);
+    await expect(c.plants.bulkDelete({ ids: tooMany })).rejects.toBeInstanceOf(RangeError);
+    await expect(c.explants.bulkDelete({ ids: [] })).rejects.toBeInstanceOf(RangeError);
+    await expect(c.explants.bulkDelete({ ids: tooMany })).rejects.toBeInstanceOf(RangeError);
+    expect(server.calls).toHaveLength(0);
+
+    await c.plants.bulkDelete({ ids: tooMany.slice(0, MAX_BULK_DELETE) });
+    expect(server.calls).toHaveLength(1);
+  });
+
+  it("addresses a media link under its explant, and sends only the fields given", async () => {
+    const server = fakeXPlant();
+    const c = client({ fetch: server.fetch });
+    await c.explants.createMediaLink("e1", { media_recipe_id: "m1", custom_fields: { rating: "A" } });
+    await c.explants.updateMediaLink("e1", "l1", { vessel_count: null });
+    await c.explants.removeMediaLink("e1", "l1");
+
+    expect(server.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      "POST /api/v1/explants/e1/media-links",
+      "PATCH /api/v1/explants/e1/media-links/l1",
+      "DELETE /api/v1/explants/e1/media-links/l1",
+    ]);
+    expect(server.calls[0].body).toEqual({ media_recipe_id: "m1", custom_fields: { rating: "A" } });
+    expect(server.calls[1].body).toEqual({ vessel_count: null });
+    expect(server.calls[2].body).toBeNull();
+  });
+
+  it("pages an explant's media links by the cursor the API returns", async () => {
+    const seen: string[] = [];
+    const paged = ((input: string) => {
+      const url = new URL(input);
+      seen.push(`${url.pathname}${url.search}`);
+      const body =
+        url.searchParams.get("cursor") === "c2"
+          ? { ok: true, data: [{ id: "l3" }], meta: { next_cursor: null } }
+          : { ok: true, data: [{ id: "l1" }, { id: "l2" }], meta: { next_cursor: "c2" } };
+      return Promise.resolve(new Response(JSON.stringify(body)));
+    }) as unknown as typeof fetch;
+
+    const ids: string[] = [];
+    for await (const link of client({ fetch: paged }).explants.listMediaLinks("e1", { limit: 2 })) {
+      ids.push(link.id);
+    }
+
+    expect(ids).toEqual(["l1", "l2", "l3"]);
+    expect(seen).toEqual([
+      "/api/v1/explants/e1/media-links?limit=2",
+      "/api/v1/explants/e1/media-links?limit=2&cursor=c2",
+    ]);
   });
 
   it("wraps a batch of readings in the bulk envelope", async () => {
@@ -723,7 +925,7 @@ describe("the fake refuses the way production refuses", () => {
     const server = fakeXPlant();
     vi.stubGlobal("fetch", server.fetch);
 
-    // /api/v1/plants is GET-only.
+    // The collection takes GET and POST; DELETE belongs to /api/v1/plants/{id}.
     await expect(client().request("/api/v1/plants", { method: "DELETE" })).rejects.toMatchObject({
       status: 405,
     });

@@ -71,6 +71,8 @@ export interface WriteOptions extends RequestOptions {
  */
 export type XPlantScope =
   | "read:workspace"
+  | "read:members"
+  | "write:custom_fields"
   | "read:plants"
   | "write:plants"
   | "read:explants"
@@ -208,6 +210,72 @@ export interface Workspace {
   type: string;
 }
 
+/** A person in the workspace who can be assigned work. Email addresses are never included. */
+export interface WorkspaceMember {
+  /** Send as `assigned_to` when you create or update a task. */
+  user_id: string;
+  /** The name the member set in xPlant, or `null` when they have not set one. */
+  display_name: string | null;
+  /** Their role in the lab. */
+  role: WorkspaceRole;
+  /** Always `"active"`: invited and suspended people are not listed. */
+  status: "active" | (string & {});
+}
+
+// ---------------------------------------------------------------------------
+// Custom field definitions — the fields a lab has added to its records
+// ---------------------------------------------------------------------------
+
+/** The kinds of record a lab can add its own fields to. */
+export type CustomFieldEntityType =
+  | "plant"
+  | "explant"
+  | "explant_transfer"
+  | "contamination_log"
+  | "media_batch"
+  | "explant_media_link";
+
+/** A `date` value is `YYYY-MM-DD`; a `select` value must be one of the field's `select_options`. */
+export type CustomFieldType = "text" | "number" | "date" | "boolean" | "select";
+
+export interface CustomFieldDefinition {
+  id: string;
+  /** The kind of record the field belongs to. */
+  entity_type: CustomFieldEntityType | (string & {});
+  /** The name the value is stored under in a record's `custom_fields`. Send values keyed by this. */
+  key: string;
+  /** What the lab sees beside the field. */
+  label: string;
+  field_type: CustomFieldType | (string & {});
+  /** The allowed values of a `select` field, in order. `null` for every other type. */
+  select_options: string[] | null;
+  /** Where the field sits among the others, lowest first. */
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Accepted by `customFieldDefinitions.list()`. */
+export interface CustomFieldDefinitionListParams {
+  /** Required: each kind of record has its own fields, so ask once per kind. */
+  entity_type: CustomFieldEntityType;
+}
+
+/** Payload sent when defining a custom field. */
+export interface CustomFieldDefinitionCreateInput {
+  entity_type: CustomFieldEntityType;
+  /**
+   * Lowercase letters, numbers and underscores, starting with a letter, up to
+   * 64 characters. It cannot be changed later.
+   */
+  key: string;
+  /** 1–80 characters. */
+  label: string;
+  field_type: CustomFieldType;
+  /** Required for a `select` field: 1 to 40 options, each 1–80 characters. */
+  select_options?: string[];
+}
+
 // ---------------------------------------------------------------------------
 // Plants
 // ---------------------------------------------------------------------------
@@ -228,6 +296,14 @@ export interface PlantSummary {
   external_id: string | null;
   /** The lab's own fields. See {@link CustomFieldValues}. */
   custom_fields: CustomFieldValues;
+  /** The common name as written, or `null` when none was given. `name` falls back to the species. */
+  common_name: string | null;
+  genus: string | null;
+  family: string | null;
+  cultivar: string | null;
+  /** Where the plant came from, in the lab's own words. */
+  source: string | null;
+  notes: string | null;
 }
 
 export type PlantStatus =
@@ -286,6 +362,59 @@ export interface PlantCreateResult {
   warning: string | null;
 }
 
+/** Sent with `plants.delete()` and `explants.delete()`. */
+export interface RecordDeleteInput {
+  /** Why the record is being deleted, 1–500 characters. Kept in its history. */
+  reason?: string;
+}
+
+/** What `plants.delete()` and `explants.delete()` resolve with. */
+export interface DeletedRecord {
+  id: string;
+  /** When the record was deleted. ISO 8601. */
+  deleted_at: string;
+}
+
+/** Sent with `plants.bulkDelete()` and `explants.bulkDelete()`. */
+export interface BulkDeleteInput {
+  /** The records to delete, 1 to 200 ids. A repeated id is answered once. */
+  ids: string[];
+  /** Why the records are being deleted, 1–500 characters. Kept in each one's history. */
+  reason?: string;
+}
+
+/**
+ * What happened to one id in a bulk delete.
+ *
+ * - `deleted`: deleted now, or already deleted.
+ * - `not_found`: no such record in the workspace.
+ * - `forbidden`: created by someone else, and the key's owner is not a manager
+ *   or above in the lab.
+ * - `has_live_explants`: a plant that live explants were taken from.
+ * - `failed`: the delete did not go through. Send that id again.
+ */
+export type BulkDeleteStatus =
+  | "deleted"
+  | "not_found"
+  | "forbidden"
+  | "has_live_explants"
+  | "failed";
+
+export interface BulkDeleteResult {
+  id: string;
+  status: BulkDeleteStatus | (string & {});
+  /** With `has_live_explants`: how many live explants name the plant. */
+  live_explants?: number;
+}
+
+/** What `plants.bulkDelete()` and `explants.bulkDelete()` resolve with. */
+export interface BulkDeleteSummary {
+  /** One entry per id sent, in the order sent. A repeated id is answered once. */
+  results: BulkDeleteResult[];
+  /** How many of the ids are now deleted. */
+  deleted: number;
+}
+
 /** Filters accepted by `plants.list()`. */
 export interface PlantListParams extends PageParams {
   /**
@@ -295,6 +424,109 @@ export interface PlantListParams extends PageParams {
    */
   external_id?: string;
 }
+
+// ---------------------------------------------------------------------------
+// Crosses
+// ---------------------------------------------------------------------------
+
+/** A plant named by a cross: a parent, or one sown from it. */
+export interface CrossPlantRef {
+  id: string;
+  /** What the lab calls the plant: its common name, or its species when it has none. */
+  name: string;
+  /** The lab's own identifier for the plant, or `null` when it has none. */
+  external_id: string | null;
+}
+
+/** One parent of a cross: a plant in the workspace, a name from elsewhere, or both. */
+export interface CrossParent {
+  /** The parent's plant id, when the parent is a plant in this workspace. */
+  plant_id: string | null;
+  /**
+   * That plant, or `null` when the parent is named only, or the plant has
+   * since been removed from the lab's records.
+   */
+  plant: CrossPlantRef | null;
+  /** The parent as the lab typed it: a name, or an accession number from another collection system. */
+  label: string | null;
+}
+
+/** How the capsule was harvested. */
+export type CapsuleHarvestKind = "green_pod" | "dry_seed";
+
+/** Where the grex stands with its registrar. */
+export type CrossRegistrationStatus = "unregistered" | "applied" | "registered";
+
+export interface Cross {
+  id: string;
+  workspace_id: string | null;
+  /** The lab's own code for the cross, unique in the workspace. */
+  cross_code: string | null;
+  /** The seed (pod) parent. */
+  seed_parent: CrossParent;
+  pollen_parent: CrossParent;
+  /** The day it was pollinated, `YYYY-MM-DD`. */
+  pollinated_on: string | null;
+  /** The day the capsule was harvested, `YYYY-MM-DD`. */
+  capsule_harvested_on: string | null;
+  capsule_harvest_kind: CapsuleHarvestKind | (string & {}) | null;
+  /** The grex name, registered or not. */
+  grex_name: string | null;
+  registration_status: CrossRegistrationStatus | (string & {}) | null;
+  /** The registrar's reference, given only once the grex is applied for or registered. */
+  registration_reference: string | null;
+  notes: string | null;
+  /** How many plant records are recorded as sown from this cross. */
+  progeny_count: number;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+/** Returned by `crosses.get()` and the progeny methods: the cross with the plants sown from it. */
+export interface CrossDetail extends Cross {
+  /** The plant records sown from this cross, oldest first: the first 50. `progeny_count` is the whole number. */
+  progeny: CrossPlantRef[];
+}
+
+/** Filters accepted by `crosses.list()`. */
+export interface CrossListParams extends PageParams {
+  /**
+   * Find the one cross filed under the lab's own code, exactly as recorded,
+   * instead of paging. The result is still an array, of at most one element.
+   */
+  cross_code?: string;
+}
+
+/**
+ * Payload sent when recording a cross. Each parent needs a plant id, a label,
+ * or both. A capsule cannot be harvested before it was pollinated, and neither
+ * date can be in the future.
+ */
+export interface CrossCreateInput {
+  /** The lab's own code, up to 64 characters. One already in use answers `409 DUPLICATE_ENTRY`. */
+  cross_code?: string | null;
+  /** A plant in the workspace. One that isn't answers `422 CROSS_PARENT_NOT_FOUND`. */
+  seed_parent_plant_id?: string | null;
+  /** A name or accession number from another collection system, up to 200 characters. */
+  seed_parent_label?: string | null;
+  pollen_parent_plant_id?: string | null;
+  pollen_parent_label?: string | null;
+  /** `YYYY-MM-DD`. */
+  pollinated_on?: string | null;
+  /** `YYYY-MM-DD`. */
+  capsule_harvested_on?: string | null;
+  capsule_harvest_kind?: CapsuleHarvestKind | null;
+  /** Up to 200 characters. */
+  grex_name?: string | null;
+  registration_status?: CrossRegistrationStatus | null;
+  /** Up to 100 characters. Accepted only with a status of `applied` or `registered`. */
+  registration_reference?: string | null;
+  /** Up to 5000 characters. */
+  notes?: string | null;
+}
+
+/** Payload sent when updating a cross. Only the fields you send change; `null` clears one. */
+export type CrossUpdateInput = CrossCreateInput;
 
 // ---------------------------------------------------------------------------
 // Explants
@@ -318,6 +550,29 @@ export interface ExplantSummary {
   created_at: string | null;
   /** The lab's own fields. See {@link CustomFieldValues}. */
   custom_fields: CustomFieldValues;
+  /** The lab's batch number for the culture, exactly as written. */
+  batch_number: string | null;
+  notes: string | null;
+  /** What the culture was started from: an id from `explantTypes.list()`. */
+  explant_type_id: string | null;
+  /** The lab's own words for what the culture was started from. */
+  explant_type_other: string | null;
+  /** When the material was cut from the plant. ISO 8601. */
+  n_date: string | null;
+  /** When the culture was placed in culture. ISO 8601. */
+  i_date: string | null;
+  /** The day the lab dates this culture from. ISO 8601. */
+  created_on: string | null;
+  /** Which subculture the culture is on, 1 for the first. */
+  transfer_cycle: number | null;
+  /** The day the culture was last subcultured, `YYYY-MM-DD`. */
+  subcultured_date: string | null;
+  /** The fewest days the culture should go between replates. `null` when no window is set. */
+  min_interval_days: number | null;
+  /** The most days the culture should go between replates. `null` when no window is set. */
+  max_interval_days: number | null;
+  /** The multiplication rate the lab aims for on this line. `null` when none is set. */
+  multiplication_target: number | null;
 }
 
 export type ExplantStatus =
@@ -345,10 +600,48 @@ export interface ExplantCreateInput {
   /** Your own identifier, 1–100 characters. One already in use answers `409 DUPLICATE_ENTRY`. */
   external_id?: string | null;
   custom_fields?: CustomFieldValues;
+  /** What the culture was started from: an id from `explantTypes.list()`. */
+  explant_type_id?: string | null;
+  /** Your own words for what it was started from, when no listed type fits. Up to 200 characters. */
+  explant_type_other?: string | null;
+  /** The day the material was cut from the plant: `YYYY-MM-DD` or a full ISO timestamp. */
+  n_date?: string | null;
+  /**
+   * The day the culture was placed in culture: `YYYY-MM-DD` or a full ISO
+   * timestamp. A lab can require it; then a create without it, or an update
+   * that clears it, is refused.
+   */
+  i_date?: string | null;
+  /** The day the lab dates this culture from. Defaults to the day it was created. */
+  created_on?: string;
+  /** Which subculture the culture is on, 1 for the first. Recording a transfer moves it on. */
+  transfer_cycle?: number | null;
+  /** The count recorded when the culture was started. A whole number, 0 or more. */
+  initial_count?: number | null;
+  /** The culture's count as last recorded. A whole number, 0 or more. */
+  current_count?: number | null;
+  /** The day the culture was last subcultured, `YYYY-MM-DD`. */
+  subcultured_date?: string | null;
+  /**
+   * The fewest days this culture should go between replates, 1 to 3650. Send
+   * it with `max_interval_days`, or send both as `null` to clear the window.
+   */
+  min_interval_days?: number | null;
+  /** The most days between replates. Larger than `min_interval_days`, and sent with it. */
+  max_interval_days?: number | null;
+  /** The multiplication rate the lab aims for, such as `3.5`: above 0, at most 100, one decimal place. */
+  multiplication_target?: number | null;
 }
 
 /** Payload sent when updating an explant. Only the fields you send change. */
-export type ExplantUpdateInput = Partial<Omit<ExplantCreateInput, "plant_id">>;
+export type ExplantUpdateInput = Partial<Omit<ExplantCreateInput, "plant_id">> & {
+  /**
+   * Move the explant to another plant in the workspace. Its stages move with
+   * it, and the move is kept in its history. An explant that live cultures
+   * were split from can't move: `409 EXPLANT_HAS_SPLIT_CULTURES`.
+   */
+  plant_id?: string;
+};
 
 /** Filters accepted by `explants.list()`. */
 export interface ExplantListParams extends PageParams {
@@ -358,6 +651,82 @@ export interface ExplantListParams extends PageParams {
    * with the query. Paging params are ignored when this is set.
    */
   external_id?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Explant types
+// ---------------------------------------------------------------------------
+
+/** What an explant can be started from. Every workspace shares one list. */
+export interface ExplantType {
+  /** Send as an explant's `explant_type_id`. */
+  id: string;
+  /** The type's name, such as `Node` or `Shoot tip`. */
+  name: string;
+  description: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Media links — an explant's culture lines on media
+// ---------------------------------------------------------------------------
+
+/** One culture line of an explant on one medium. */
+export interface MediaLink {
+  id: string;
+  /** The explant this culture line belongs to. */
+  explant_id: string;
+  /** The medium the line is on: a media recipe's id. */
+  media_recipe_id: string;
+  /** The recipe's version when the line went onto it, so a later recipe edit does not change what was used. */
+  recipe_version: number | null;
+  /** The prep batch (pour) the line went onto, or `null` when none was recorded. */
+  media_batch_id: string | null;
+  /** Vessels on this medium. `null` means nobody has counted, which is not the same as zero. */
+  vessel_count: number | null;
+  /** Plantlets on this medium. `null` means nobody has counted. */
+  plantlet_count: number | null;
+  /** Growth-regulator concentration as the lab writes it, for example `0.5 mg/L BA`. */
+  pgr_concentration: string | null;
+  /** The day this line is next due for work, `YYYY-MM-DD`. */
+  next_work_date: string | null;
+  notes: string | null;
+  /**
+   * The lab's own per-medium fields for this line, such as a rating kept for
+   * each medium a culture is on. See {@link CustomFieldValues}.
+   */
+  custom_fields: CustomFieldValues;
+  /** The member who put the line on this medium. */
+  created_by: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+/** Payload sent when changing a media link. Only the fields you send change; `null` clears one. */
+export interface MediaLinkUpdateInput {
+  /** A whole number, 0 or more. Leave out what nobody has counted rather than sending zero. */
+  vessel_count?: number | null;
+  /** A whole number, 0 or more. */
+  plantlet_count?: number | null;
+  /** `YYYY-MM-DD`. */
+  next_work_date?: string | null;
+  /** 1–120 characters, as the lab writes it. */
+  pgr_concentration?: string | null;
+  /** Up to 2000 characters. */
+  notes?: string | null;
+  /** A prep batch this lab recorded, of the link's own recipe. */
+  media_batch_id?: string | null;
+  /**
+   * Values for the lab's own per-medium fields, keyed as set up in the lab's
+   * settings. The keys you send replace those keys and the rest stay. A key
+   * the lab has not set up is refused.
+   */
+  custom_fields?: CustomFieldValues;
+}
+
+/** Payload sent when putting an explant on a medium. */
+export interface MediaLinkCreateInput extends MediaLinkUpdateInput {
+  /** The medium: a recipe of this lab, or a published public recipe. Pinned at its current version. */
+  media_recipe_id: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -464,6 +833,10 @@ export interface TransferSummary {
   created_at: string | null;
   /** The lab's own fields. See {@link CustomFieldValues}. */
   custom_fields: CustomFieldValues;
+  /** Plantlets counted at the transfer. `null` when none was recorded, and always on a plant transfer. */
+  plantlet_count: number | null;
+  /** Vessels counted at the transfer. `null` when none was recorded, and always on a plant transfer. */
+  observed_vessel_count: number | null;
 }
 
 /** Whether a transfer has happened (`completed`) or is planned (`pending`). */
@@ -487,6 +860,13 @@ export type TransferCreateInput = EntityTarget & {
   /** Defaults to `"completed"`. */
   status?: TransferStatus;
   custom_fields?: CustomFieldValues;
+  /** Plantlets counted at this transfer. A whole number, 0 or more. Explant transfers only. */
+  plantlet_count?: number | null;
+  /**
+   * Vessels the culture was in, as counted at this transfer. A whole number, 0
+   * or more. Recording it creates no new cultures. Explant transfers only.
+   */
+  observed_vessel_count?: number | null;
 };
 
 // ---------------------------------------------------------------------------

@@ -20,13 +20,17 @@ import { AssetsResource } from "./resources/assets.js";
 import { CommentsResource } from "./resources/comments.js";
 import { CommerceResource } from "./resources/commerce.js";
 import { ContaminationsResource } from "./resources/contaminations.js";
+import { CrossesResource } from "./resources/crosses.js";
+import { CustomFieldDefinitionsResource } from "./resources/custom-field-definitions.js";
 import { DevicesResource } from "./resources/devices.js";
 import { EquipmentResource } from "./resources/equipment.js";
 import { EventsResource } from "./resources/events.js";
+import { ExplantTypesResource } from "./resources/explant-types.js";
 import { ExplantsResource } from "./resources/explants.js";
 import { LabelsResource } from "./resources/labels.js";
 import { MediaRecipesResource } from "./resources/media-recipes.js";
 import { MeResource } from "./resources/me.js";
+import { MembersResource } from "./resources/members.js";
 import { PlantsResource } from "./resources/plants.js";
 import { PricingResource } from "./resources/pricing.js";
 import { SensorReadingsResource } from "./resources/sensor-readings.js";
@@ -370,14 +374,34 @@ export class XPlantClient {
     return new WorkspacesResource(this.send);
   }
 
-  /** Read plant summaries — requires the `read:plants` scope */
+  /** The people who can be assigned work — requires the `read:members` scope */
+  get members(): MembersResource {
+    return new MembersResource(this.send);
+  }
+
+  /** The fields a lab has added to its records — `read:workspace` / `write:custom_fields` */
+  get customFieldDefinitions(): CustomFieldDefinitionsResource {
+    return new CustomFieldDefinitionsResource(this.send);
+  }
+
+  /** Read, write and delete plants — requires `read:plants` / `write:plants` */
   get plants(): PlantsResource {
     return new PlantsResource(this.send);
   }
 
-  /** Read explant (batch) summaries — requires the `read:explants` scope */
+  /** Read and record crosses and the plants sown from them — `read:plants` / `write:plants` */
+  get crosses(): CrossesResource {
+    return new CrossesResource(this.send);
+  }
+
+  /** Read, write and delete explants and their media links — `read:explants` / `write:explants` */
   get explants(): ExplantsResource {
     return new ExplantsResource(this.send);
+  }
+
+  /** What an explant can be started from — requires the `read:explants` scope */
+  get explantTypes(): ExplantTypesResource {
+    return new ExplantTypesResource(this.send);
   }
 
   /** Read and advance tissue-culture stages — requires `read:transfers` / `write:transfers` */

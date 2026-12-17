@@ -1,12 +1,17 @@
 import type { EnvelopeRequestFn } from "../client.js";
 import { ListPromise } from "../list.js";
 import { toQuery } from "../query.js";
+import { bulkDeleteRequest, deleteRequest } from "../record-delete.js";
 import type {
+  BulkDeleteInput,
+  BulkDeleteSummary,
+  DeletedRecord,
   PlantCreateInput,
   PlantCreateResult,
   PlantListParams,
   PlantSummary,
   PlantUpdateInput,
+  RecordDeleteInput,
   RequestOptions,
   WriteOptions,
 } from "../types.js";
@@ -114,6 +119,54 @@ export class PlantsResource {
     const { data } = await this.request<PlantSummary>(
       `/api/v1/plants/${encodeURIComponent(plantId)}`,
       { method: "PATCH", body: JSON.stringify(input) },
+      options,
+    );
+    return data;
+  }
+
+  /**
+   * Delete a plant, with an optional `reason` that is kept in its history.
+   * Requires the `write:plants` scope.
+   *
+   * The plant is kept, marked deleted, and its photos are kept. It no longer
+   * appears in lists or lookups, and asking for it again answers 404. A plant
+   * that live explants were taken from answers `409 PLANT_HAS_LIVE_EXPLANTS`:
+   * delete or move those explants first. A teammate's plant needs its creator
+   * or a manager, or answers `403 PLANT_WRITE_FORBIDDEN`.
+   *
+   * @example
+   * const { deleted_at } = await client.plants.delete(plantId, { reason: "Duplicate import" });
+   */
+  async delete(
+    plantId: string,
+    input?: RecordDeleteInput,
+    options?: WriteOptions,
+  ): Promise<DeletedRecord> {
+    const { data } = await this.request<DeletedRecord>(
+      `/api/v1/plants/${encodeURIComponent(plantId)}`,
+      deleteRequest(input),
+      options,
+    );
+    return data;
+  }
+
+  /**
+   * Delete up to 200 plants in one request, each exactly as {@link delete}
+   * would. Resolves with an answer for every id, so one that cannot be deleted
+   * does not stop the others — check each result's `status`.
+   * Requires the `write:plants` scope.
+   *
+   * Safe to send again: a plant already deleted answers `deleted`. Passing no
+   * ids, or more than 200, throws a `RangeError` before anything is sent.
+   *
+   * @example
+   * const { results, deleted } = await client.plants.bulkDelete({ ids, reason: "Trial data" });
+   * const kept = results.filter((r) => r.status !== "deleted");
+   */
+  async bulkDelete(input: BulkDeleteInput, options?: WriteOptions): Promise<BulkDeleteSummary> {
+    const { data } = await this.request<BulkDeleteSummary>(
+      "/api/v1/plants/bulk-delete",
+      bulkDeleteRequest("plants.bulkDelete", input),
       options,
     );
     return data;
