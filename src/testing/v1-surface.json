@@ -104,6 +104,78 @@
       "idempotent": false
     },
     {
+      "path": "/api/v1/crosses",
+      "method": "GET",
+      "scopes": [
+        "read:plants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
+      "path": "/api/v1/crosses",
+      "method": "POST",
+      "scopes": [
+        "write:plants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": true
+    },
+    {
+      "path": "/api/v1/crosses/{id}",
+      "method": "GET",
+      "scopes": [
+        "read:plants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
+      "path": "/api/v1/crosses/{id}",
+      "method": "PATCH",
+      "scopes": [
+        "write:plants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
+      "path": "/api/v1/crosses/{id}/progeny",
+      "method": "POST",
+      "scopes": [
+        "write:plants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
+      "path": "/api/v1/crosses/{id}/progeny/{plantId}",
+      "method": "DELETE",
+      "scopes": [
+        "write:plants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
+      "path": "/api/v1/custom-field-definitions",
+      "method": "GET",
+      "scopes": [
+        "read:workspace"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
+      "path": "/api/v1/custom-field-definitions",
+      "method": "POST",
+      "scopes": [
+        "write:custom_fields"
+      ],
+      "auth": "workspace_key",
+      "idempotent": true
+    },
+    {
       "path": "/api/v1/device-events",
       "method": "POST",
       "scopes": [
@@ -212,6 +284,15 @@
       "idempotent": false
     },
     {
+      "path": "/api/v1/explant-types",
+      "method": "GET",
+      "scopes": [
+        "read:explants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
       "path": "/api/v1/explants",
       "method": "GET",
       "scopes": [
@@ -231,6 +312,15 @@
     },
     {
       "path": "/api/v1/explants/{id}",
+      "method": "DELETE",
+      "scopes": [
+        "write:explants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
+      "path": "/api/v1/explants/{id}",
       "method": "GET",
       "scopes": [
         "read:explants"
@@ -241,6 +331,51 @@
     {
       "path": "/api/v1/explants/{id}",
       "method": "PATCH",
+      "scopes": [
+        "write:explants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
+      "path": "/api/v1/explants/{id}/media-links",
+      "method": "GET",
+      "scopes": [
+        "read:explants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
+      "path": "/api/v1/explants/{id}/media-links",
+      "method": "POST",
+      "scopes": [
+        "write:explants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": true
+    },
+    {
+      "path": "/api/v1/explants/{id}/media-links/{linkId}",
+      "method": "DELETE",
+      "scopes": [
+        "write:explants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
+      "path": "/api/v1/explants/{id}/media-links/{linkId}",
+      "method": "PATCH",
+      "scopes": [
+        "write:explants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
+      "path": "/api/v1/explants/bulk-delete",
+      "method": "POST",
       "scopes": [
         "write:explants"
       ],
@@ -309,6 +444,15 @@
       "idempotent": false
     },
     {
+      "path": "/api/v1/members",
+      "method": "GET",
+      "scopes": [
+        "read:members"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
       "path": "/api/v1/plants",
       "method": "GET",
       "scopes": [
@@ -328,6 +472,15 @@
     },
     {
       "path": "/api/v1/plants/{id}",
+      "method": "DELETE",
+      "scopes": [
+        "write:plants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
+      "path": "/api/v1/plants/{id}",
       "method": "GET",
       "scopes": [
         "read:plants"
@@ -338,6 +491,15 @@
     {
       "path": "/api/v1/plants/{id}",
       "method": "PATCH",
+      "scopes": [
+        "write:plants"
+      ],
+      "auth": "workspace_key",
+      "idempotent": false
+    },
+    {
+      "path": "/api/v1/plants/bulk-delete",
+      "method": "POST",
       "scopes": [
         "write:plants"
       ],

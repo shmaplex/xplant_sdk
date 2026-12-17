@@ -13,6 +13,69 @@ This package uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-17
+
+Requires xPlant API 2.171.0 or later, which is live. The SDK now covers all 78
+endpoints of the v1 API; 0.7.0 covered 60.
+
+### Added
+- **Deleting records.** `plants.delete(id, { reason })` and
+  `explants.delete(id, { reason })` delete one record, and
+  `plants.bulkDelete({ ids, reason })` and `explants.bulkDelete({ ids, reason })`
+  delete up to 200 in one request.
+  - A deleted record is kept, marked deleted, with the reason in its history.
+    It no longer appears in lists or lookups, and asking for it again answers
+    `404`.
+  - A plant that live explants were taken from answers
+    `409 PLANT_HAS_LIVE_EXPLANTS`.
+  - A bulk delete answers for every id (`deleted`, `not_found`, `forbidden`,
+    `has_live_explants` or `failed`), so one refusal doesn't stop the rest,
+    and it's safe to send again.
+  - Passing no ids, or more than `MAX_BULK_DELETE` (200), throws a
+    `RangeError` before anything is sent.
+- **`client.crosses`**: `list()`, `get()`, `findByCode()`, `create()`,
+  `update()`, `linkProgeny()` and `unlinkProgeny()`. A cross records its seed
+  and pollen parents, pollination and capsule harvest, grex and registration,
+  and the plants sown from it. Reads need `read:plants`; writes need
+  `write:plants`.
+- **Media links on explants**: `explants.listMediaLinks()`,
+  `createMediaLink()`, `updateMediaLink()` and `removeMediaLink()`. A link is
+  one culture line on one medium, with its vessel and plantlet counts,
+  growth-regulator concentration, next work date and the lab's own per-medium
+  fields, such as a rating.
+- **`client.customFieldDefinitions`**: `list({ entity_type })` reads the fields
+  a lab has added to one kind of record, with each field's key, type and pick
+  list. `create()` defines one, and needs the new `write:custom_fields` scope
+  and a manager.
+- **`client.members.list()`**: the people who can be assigned a task, with
+  their role. Needs the new `read:members` scope. Email addresses are never
+  included.
+- **`client.explantTypes.list()`**: what an explant can be started from, for
+  `explant_type_id`.
+- **More explant fields.** `explants.create()` and `update()` take
+  `explant_type_id`, `explant_type_other`, `n_date`, `i_date`, `created_on`,
+  `transfer_cycle`, `initial_count`, `current_count`, `subcultured_date`,
+  `min_interval_days`, `max_interval_days` and `multiplication_target`.
+  `ExplantSummary` returns them, with `batch_number` and `notes`.
+- **Moving an explant.** `explants.update(id, { plant_id })` moves it to
+  another plant. An explant that live cultures were split from answers
+  `409 EXPLANT_HAS_SPLIT_CULTURES`.
+- **Counts on a transfer.** `transfers.create()` takes `plantlet_count` and
+  `observed_vessel_count` for an explant transfer, and `TransferSummary`
+  returns them.
+- `PlantSummary` returns `common_name`, `genus`, `family`, `cultivar`,
+  `source` and `notes`.
+- New `XPlantErrorCode` values for the refusals above, and the
+  `read:members` and `write:custom_fields` scopes on `XPlantScope`.
+
+### Changed
+- **The API now refuses a field it doesn't take.** A create or update whose
+  body carries an unknown field answers `422 VALIDATION_ERROR` naming it,
+  where it used to be ignored. Every field the SDK's types offer is one the
+  API takes, so typed code is unaffected. Code that passes extra fields
+  through a cast will now see the `422`.
+
+
 ## [0.7.0] — 2026-09-26
 
 Requires xPlant API 2.152.0 or later, which is live.

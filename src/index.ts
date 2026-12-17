@@ -12,13 +12,19 @@ export type { RetryOptions } from "./retry.js";
 export { ListPromise, MAX_PAGE_SIZE } from "./list.js";
 export type { ListPage, ListPromiseOptions } from "./list.js";
 
+export { MAX_BULK_DELETE } from "./record-delete.js";
+
 export { SensorReadingBuffer } from "./sensor-buffer.js";
 export type { SensorBufferOptions } from "./sensor-buffer.js";
 
 export { MeResource } from "./resources/me.js";
 export { WorkspacesResource } from "./resources/workspaces.js";
+export { MembersResource } from "./resources/members.js";
+export { CustomFieldDefinitionsResource } from "./resources/custom-field-definitions.js";
 export { PlantsResource } from "./resources/plants.js";
+export { CrossesResource } from "./resources/crosses.js";
 export { ExplantsResource } from "./resources/explants.js";
+export { ExplantTypesResource } from "./resources/explant-types.js";
 export { StagesResource } from "./resources/stages.js";
 export { TransfersResource } from "./resources/transfers.js";
 export { EventsResource } from "./resources/events.js";
@@ -49,6 +55,12 @@ export type {
   MeResponse,
   WorkspaceRole,
   Workspace,
+  WorkspaceMember,
+  CustomFieldEntityType,
+  CustomFieldType,
+  CustomFieldDefinition,
+  CustomFieldDefinitionListParams,
+  CustomFieldDefinitionCreateInput,
   PlantSummary,
   PlantListParams,
   PlantStatus,
@@ -56,11 +68,30 @@ export type {
   PlantCreateInput,
   PlantUpdateInput,
   PlantCreateResult,
+  RecordDeleteInput,
+  DeletedRecord,
+  BulkDeleteInput,
+  BulkDeleteStatus,
+  BulkDeleteResult,
+  BulkDeleteSummary,
+  CrossPlantRef,
+  CrossParent,
+  CapsuleHarvestKind,
+  CrossRegistrationStatus,
+  Cross,
+  CrossDetail,
+  CrossListParams,
+  CrossCreateInput,
+  CrossUpdateInput,
   ExplantSummary,
   ExplantListParams,
   ExplantStatus,
   ExplantCreateInput,
   ExplantUpdateInput,
+  ExplantType,
+  MediaLink,
+  MediaLinkCreateInput,
+  MediaLinkUpdateInput,
   EntityType,
   EntityTarget,
   EventSummary,

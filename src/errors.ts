@@ -50,6 +50,30 @@ export type XPlantErrorCode =
   | "PLANT_WRITE_FORBIDDEN"
   /** 403 — editing a teammate's explant needs its creator or a manager. */
   | "EXPLANT_WRITE_FORBIDDEN"
+  /** 409 — live explants were taken from the plant, so it cannot be deleted. The message says how many. */
+  | "PLANT_HAS_LIVE_EXPLANTS"
+  /** 409 — live cultures were split from the explant, so it cannot move to another plant. */
+  | "EXPLANT_HAS_SPLIT_CULTURES"
+  /** 403 — changing a teammate's cross, or linking a teammate's plant, needs a manager or above. */
+  | "CROSS_WRITE_FORBIDDEN"
+  /** 422 — a parent's plant id is not a plant on record in this workspace. */
+  | "CROSS_PARENT_NOT_FOUND"
+  /** 422 — the plant to link is not on record in this workspace. */
+  | "PROGENY_NOT_FOUND"
+  /** 422 — the plant to link is one of the cross's own parents. */
+  | "PROGENY_IS_PARENT"
+  /** 409 — the plant is already recorded as sown from another cross. Unlink it there first. */
+  | "PROGENY_ALREADY_LINKED"
+  /** 403 — changing or removing a teammate's media link needs a manager or above. */
+  | "MEDIA_LINK_WRITE_FORBIDDEN"
+  /** 422 — the recipe is not one of this lab's that the key's owner can read, nor a published public one. */
+  | "MEDIA_RECIPE_NOT_FOUND"
+  /** 422 — the prep batch is not one this lab recorded, or it is a batch of a different recipe. */
+  | "MEDIA_BATCH_NOT_FOUND"
+  /** 409 — this kind of record already has a custom field with that key. */
+  | "CUSTOM_FIELD_DEFINITION_DUPLICATE_KEY"
+  /** 409 — this kind of record already has 50 custom fields, the most a workspace can define. */
+  | "CUSTOM_FIELD_DEFINITION_LIMIT_REACHED"
   /** 403 — moving a teammate's plant or explant to a new stage needs its creator or a manager. */
   | "STAGE_WRITE_FORBIDDEN"
   /** 403 — only a recipe's author can edit it. */

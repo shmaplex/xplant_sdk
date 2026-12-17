@@ -101,7 +101,8 @@ What decides what a key can do:
   demoted:
   - reads need any active member
   - writes need `member` or above
-  - `read:pricing`, `read:commerce` and `write:demand` need `manager` or above
+  - `read:pricing`, `read:commerce`, `write:demand` and `write:custom_fields`
+    need `manager` or above
 - **Your plan.** Beyond the tiers above, some features have their own plan
   gate, such as culture line pricing and equipment calibration history. The
   plan's allowances still apply too: the number of devices you can connect at
@@ -204,11 +205,13 @@ every scope the key holds, so an integration can check before it starts.
 | Scope | Grants | SDK methods |
 |---|---|---|
 | *(none)* | Describe the key itself | `me.get` |
-| `read:workspace` | Read workspace and lab settings | `workspaces.list` |
-| `read:plants` | Read plant records | `plants.list`, `plants.get`, `plants.findByExternalId` |
-| `write:plants` | Create and update plant records | `plants.create`, `plants.update` |
-| `read:explants` | Read explant records | `explants.list`, `explants.get`, `explants.findByExternalId` |
-| `write:explants` | Create and update explant records | `explants.create`, `explants.update` |
+| `read:workspace` | Read workspace and lab settings, and the lab's custom fields | `workspaces.list`, `customFieldDefinitions.list` |
+| `read:members` | List the people who can be assigned work | `members.list` |
+| `write:custom_fields` | Define custom fields (manager role) | `customFieldDefinitions.create` |
+| `read:plants` | Read plant records and crosses | `plants.list`, `plants.get`, `plants.findByExternalId`, `crosses.list`, `crosses.get`, `crosses.findByCode` |
+| `write:plants` | Create, update and delete plant records, and record crosses | `plants.create`, `plants.update`, `plants.delete`, `plants.bulkDelete`, `crosses.create`, `crosses.update`, `crosses.linkProgeny`, `crosses.unlinkProgeny` |
+| `read:explants` | Read explant records, their media links and the explant types | `explants.list`, `explants.get`, `explants.findByExternalId`, `explants.listMediaLinks`, `explantTypes.list` |
+| `write:explants` | Create, update and delete explant records and their media links | `explants.create`, `explants.update`, `explants.delete`, `explants.bulkDelete`, `explants.createMediaLink`, `explants.updateMediaLink`, `explants.removeMediaLink` |
 | `read:transfers` | Read transfer and stage history | `stages.list`, `transfers.list` |
 | `write:transfers` | Record transfers and advance stages | `stages.advance`, `transfers.create` |
 | `read:events` | Read plant and explant change history | `events.list` |
@@ -313,6 +316,54 @@ console.log(workspace.id, workspace.name, workspace.type);
 A key is created in one workspace and acts only there, so this list has exactly
 one entry.
 
+### `client.members`
+
+> Full guide: [Lab members](https://docs.xplantpro.com/docs/guides/lab-members)
+
+```typescript
+// GET /api/v1/members — read:members
+const members = await client.members.list();
+for (const member of members) {
+  console.log(member.user_id, member.display_name, member.role);
+}
+
+// Assign a task to one of them
+await client.tasks.create({ title: "Subculture B-2026-114", assigned_to: members[0].user_id });
+```
+
+The list holds the people who can be assigned work. Invited people who haven't
+joined yet and suspended members aren't listed, and email addresses are never
+included. `read:members` is separate from `read:workspace`, so a device
+connection doesn't see the roster.
+
+### `client.customFieldDefinitions`
+
+> Full guide: [Custom fields](https://docs.xplantpro.com/docs/guides/custom-fields)
+
+```typescript
+// GET /api/v1/custom-field-definitions — read:workspace. One kind of record per call.
+const fields = await client.customFieldDefinitions.list({ entity_type: "explant" });
+for (const field of fields) {
+  console.log(field.key, field.field_type, field.select_options);
+}
+
+// POST /api/v1/custom-field-definitions — write:custom_fields, manager role.
+// Safe to retry with an Idempotency-Key.
+await client.customFieldDefinitions.create({
+  entity_type: "explant_media_link",   // plant | explant | explant_transfer | contamination_log | media_batch | explant_media_link
+  key: "rating",                       // lowercase letters, numbers, underscores; can't be changed later
+  label: "Rating",
+  field_type: "select",                // text | number | date | boolean | select
+  select_options: ["A", "B", "C"],     // required for a select field
+});
+```
+
+Read the definitions before you write `custom_fields` on a record: a key the
+lab hasn't set up is refused, and so is a value that doesn't fit its field. A
+workspace can define up to 50 fields per kind of record
+(`409 CUSTOM_FIELD_DEFINITION_LIMIT_REACHED`), and a `key` already in use
+answers `409 CUSTOM_FIELD_DEFINITION_DUPLICATE_KEY`.
+
 ### `client.plants`
 
 ```typescript
@@ -340,12 +391,82 @@ const { plant, warning } = await client.plants.create({
 
 // PATCH /api/v1/plants/{id} — write:plants. Only the fields you send change.
 await client.plants.update(plant.id, { status: "in_culture" });
+
+// DELETE /api/v1/plants/{id} — write:plants. The reason is optional, and kept in the plant's history.
+const { deleted_at } = await client.plants.delete(plant.id, { reason: "Duplicate import" });
+
+// POST /api/v1/plants/bulk-delete — write:plants. Up to 200 ids, with an answer for each.
+const { results, deleted } = await client.plants.bulkDelete({ ids, reason: "Trial data" });
+for (const result of results) {
+  // deleted | not_found | forbidden | has_live_explants | failed
+  if (result.status !== "deleted") console.log(result.id, result.status, result.live_explants);
+}
 ```
 
 Every plant, explant and transfer carries `custom_fields`: the lab's own
 fields, keyed as set up in the lab's settings. Editing a teammate's record needs its creator or
 a manager (`403 PLANT_WRITE_FORBIDDEN` / `EXPLANT_WRITE_FORBIDDEN`), and a
 workspace at its plan's record limit answers `402 PLAN_LIMIT_REACHED`.
+
+**Deleting records.** See the guide: [Cleaning up records](https://docs.xplantpro.com/docs/guides/cleaning-up-records).
+
+- A deleted plant or explant is kept, marked deleted, with who deleted it and
+  the reason you gave. It no longer appears in lists or lookups, and asking for
+  it again answers `404`.
+- A plant that live explants were taken from isn't deleted
+  (`409 PLANT_HAS_LIVE_EXPLANTS`). Delete or move those explants first.
+- Deleting a teammate's record needs its creator or a manager, as editing does.
+- `bulkDelete()` answers for every id, so one that can't be deleted doesn't
+  stop the others, and it's safe to send again: a record already deleted
+  answers `deleted`. Passing no ids, or more than 200 (`MAX_BULK_DELETE`),
+  throws a `RangeError` before anything is sent.
+
+### `client.crosses`
+
+```typescript
+// GET /api/v1/crosses — read:plants. Newest first.
+for await (const cross of client.crosses.list()) {
+  console.log(cross.cross_code, cross.grex_name, cross.progeny_count);
+}
+
+// GET /api/v1/crosses/{id} — with the first 50 plants sown from it
+const cross = await client.crosses.get("cross-uuid");
+cross.seed_parent;   // { plant_id, plant: { id, name, external_id } | null, label }
+cross.progeny;       // [{ id, name, external_id }, …]
+
+// Resolve the lab's own code — resolves to the cross or null
+const match = await client.crosses.findByCode("X-2026-014");
+
+// POST /api/v1/crosses — write:plants. Safe to retry with an Idempotency-Key.
+const created = await client.crosses.create({
+  cross_code: "X-2026-014",              // a code already in use answers 409 DUPLICATE_ENTRY
+  seed_parent_plant_id: "plant-uuid",    // a plant in the workspace…
+  pollen_parent_label: "Paph. rothschildianum 'Rex' FCC/AOS", // …or a name from elsewhere
+  pollinated_on: "2026-03-02",
+});
+
+// PATCH /api/v1/crosses/{id} — write:plants. Only the fields you send change; null clears one.
+await client.crosses.update(created.id, {
+  capsule_harvested_on: "2026-11-20",
+  capsule_harvest_kind: "green_pod",     // green_pod | dry_seed
+  registration_status: "applied",        // unregistered | applied | registered
+});
+
+// POST /api/v1/crosses/{id}/progeny — write:plants. Resolves with the cross as it now stands.
+const withSeedling = await client.crosses.linkProgeny(created.id, "seedling-plant-uuid");
+
+// DELETE /api/v1/crosses/{id}/progeny/{plantId} — the plant record itself isn't changed
+await client.crosses.unlinkProgeny(created.id, "seedling-plant-uuid");
+```
+
+Each parent is a plant in the workspace, a name or accession number from
+another collection system, or both, and each needs at least one. A parent's
+plant id that isn't on record answers `422 CROSS_PARENT_NOT_FOUND`. A plant
+can be sown from one cross only: linking it to a second answers
+`409 PROGENY_ALREADY_LINKED`, and linking one of the cross's own parents
+answers `422 PROGENY_IS_PARENT`. Changing a teammate's cross, or linking a
+teammate's plant, needs a manager or above (`403 CROSS_WRITE_FORBIDDEN`).
+There's no delete for a cross.
 
 ### `client.explants`
 
@@ -361,16 +482,78 @@ const batch = await client.explants.get("explant-uuid");
 // Resolve your own batch identifier — resolves to the batch or null
 const match = await client.explants.findByExternalId("LINE-0412");
 
+// GET /api/v1/explant-types — read:explants. What an explant can be started from.
+const types = await client.explantTypes.list();
+const node = types.find((t) => t.name === "Node");
+
 // POST /api/v1/explants — write:explants. Safe to retry with an Idempotency-Key.
 const created = await client.explants.create({
   label: "B-2026-114",
   plant_id: "plant-uuid",
   external_id: "B-2026-114",
+  explant_type_id: node?.id,       // or explant_type_other: "Protocorm", in your own words
+  i_date: "2026-09-24",            // the day it was placed in culture; a lab can require it
+  initial_count: 12,
+  min_interval_days: 28,           // the replate window, sent as a pair
+  max_interval_days: 42,
+  multiplication_target: 3.5,
 });
 
 // PATCH /api/v1/explants/{id} — write:explants
-await client.explants.update(created.id, { status: "needs_subculture" });
+await client.explants.update(created.id, { status: "needs_subculture", current_count: 30 });
+
+// Move an explant to another plant. Its stages move with it.
+await client.explants.update(created.id, { plant_id: "other-plant-uuid" });
+
+// DELETE /api/v1/explants/{id} and POST /api/v1/explants/bulk-delete — write:explants
+await client.explants.delete(created.id, { reason: "Contaminated, discarded" });
+await client.explants.bulkDelete({ ids, reason: "Trial data" });
 ```
+
+An explant carries everything a write takes: its type, `n_date` (cut from the
+plant), `i_date` (placed in culture), `created_on`, `transfer_cycle`,
+`subcultured_date`, both counts, the replate window and
+`multiplication_target`. An explant that live cultures were split from can't
+move to another plant (`409 EXPLANT_HAS_SPLIT_CULTURES`). Deleting works as it
+does for [plants](#clientplants).
+
+#### Media links
+
+> Full guide: [Media links](https://docs.xplantpro.com/docs/guides/media-links)
+
+A media link is one culture line of an explant on one medium, with the counts
+and next work date the lab keeps for it.
+
+```typescript
+// GET /api/v1/explants/{id}/media-links — read:explants. Oldest first.
+for await (const link of client.explants.listMediaLinks("explant-uuid")) {
+  console.log(link.media_recipe_id, link.vessel_count, link.next_work_date);
+}
+
+// POST /api/v1/explants/{id}/media-links — write:explants. Safe to retry with an Idempotency-Key.
+const link = await client.explants.createMediaLink("explant-uuid", {
+  media_recipe_id: "recipe-uuid",      // pinned at the recipe's current version
+  vessel_count: 12,                    // leave out a count nobody has taken, rather than sending 0
+  pgr_concentration: "0.5 mg/L BA",
+  next_work_date: "2026-12-30",
+  custom_fields: { rating: "A" },      // the lab's own per-medium fields
+});
+
+// PATCH /api/v1/explants/{id}/media-links/{linkId} — only the fields you send change; null clears one
+await client.explants.updateMediaLink("explant-uuid", link.id, {
+  plantlet_count: 48,
+  custom_fields: { rating: "B" },
+});
+
+// DELETE /api/v1/explants/{id}/media-links/{linkId} — resolves with the link as it was
+await client.explants.removeMediaLink("explant-uuid", link.id);
+```
+
+The medium itself can't be changed: a line moved to another medium is a new
+link. `null` in a count means nobody has counted, which isn't the same as
+zero. Changing or removing a teammate's link needs a manager or above
+(`403 MEDIA_LINK_WRITE_FORBIDDEN`). The per-medium fields are the lab's
+`explant_media_link` [custom fields](#clientcustomfielddefinitions).
 
 ### `client.stages`
 
@@ -405,6 +588,8 @@ await client.transfers.create({
   notes: "Clean, no browning",
   status: "completed",   // completed (the default) | pending, for a planned transfer
   custom_fields: { media_batch: "MB-0915" }, // the lab's own fields, as on plants
+  plantlet_count: 48,          // counted at this transfer; explant transfers only
+  observed_vessel_count: 12,   // vessels the culture was in; creates no new cultures
   // transfer_cycle continues from the last recorded cycle unless you set it
 });
 ```
@@ -1017,14 +1202,15 @@ own `signal` rejects with the signal's reason instead.
 
 | Status | `code` | Meaning |
 |---|---|---|
-| 400, 422 | `VALIDATION_ERROR` | The request failed validation; the message names the field |
+| 400, 422 | `VALIDATION_ERROR` | The request failed validation, or carries a field the operation doesn't take; the message names the field |
 | 401 | `UNAUTHORIZED` | No key, an unknown or revoked key or device token, or the key's owner left the workspace |
 | 402 | `PAID_PLAN_REQUIRED` | The plan doesn't include this part of the API — see [Plans and access](#plans-and-access) |
 | 402 | `FEATURE_NOT_INCLUDED` | The plan doesn't include this feature (e.g. pricing, calibration history) |
 | 402 | `PLAN_LIMIT_REACHED` | The workspace has reached a record limit its plan sets |
 | 402 | `DEVICE_LIMIT_REACHED` | The workspace has connected every device its plan includes |
 | 403 | `FORBIDDEN` | The key lacks the scope, or its owner's role can't use it; the message names which |
-| 403 | `PLANT_WRITE_FORBIDDEN`, `EXPLANT_WRITE_FORBIDDEN`, `STAGE_WRITE_FORBIDDEN` | Editing, or moving the stage of, a teammate's record needs its creator or a manager |
+| 403 | `PLANT_WRITE_FORBIDDEN`, `EXPLANT_WRITE_FORBIDDEN`, `STAGE_WRITE_FORBIDDEN` | Editing, deleting, or moving the stage of, a teammate's record needs its creator or a manager |
+| 403 | `CROSS_WRITE_FORBIDDEN`, `MEDIA_LINK_WRITE_FORBIDDEN` | Changing a teammate's cross or media link, or linking a teammate's plant to a cross, needs a manager or above |
 | 403 | `MEDIA_RECIPE_NOT_OWNER` | Only a recipe's author can edit it |
 | 403 | `TRAINING_REQUIRED` | The lab requires training on this SOP, and the key's owner isn't currently trained |
 | 403 | `DEVICE_TOKEN_NOT_ACCEPTED` | A device token was sent to an endpoint that needs a workspace key |
@@ -1034,7 +1220,13 @@ own `signal` rejects with the signal's reason instead.
 | 422 | `INVALID_CURSOR` | The cursor is malformed, from another endpoint, or used with other filters; start from the first page |
 | 409 | `SOP_RUN_NOT_EFFECTIVE`, `SOP_RUN_CLOSED` | The SOP has no version in force; the run has ended |
 | 409 | `DEVICE_INGEST_DISABLED` | A device in the batch is paused or retired |
-| 409 | `DUPLICATE_ENTRY` | The `external_id` is already in use |
+| 409 | `DUPLICATE_ENTRY` | The `external_id` or `cross_code` is already in use |
+| 409 | `PLANT_HAS_LIVE_EXPLANTS` | Live explants were taken from the plant, so it can't be deleted; the message says how many |
+| 409 | `EXPLANT_HAS_SPLIT_CULTURES` | Live cultures were split from the explant, so it can't move to another plant |
+| 409 | `PROGENY_ALREADY_LINKED` | The plant is already recorded as sown from another cross |
+| 409 | `CUSTOM_FIELD_DEFINITION_DUPLICATE_KEY`, `CUSTOM_FIELD_DEFINITION_LIMIT_REACHED` | That kind of record already has a field with this key, or already has 50 fields |
+| 422 | `CROSS_PARENT_NOT_FOUND`, `PROGENY_NOT_FOUND`, `PROGENY_IS_PARENT` | A cross's parent or the plant to link isn't on record, or the plant to link is one of the cross's parents |
+| 422 | `MEDIA_RECIPE_NOT_FOUND`, `MEDIA_BATCH_NOT_FOUND` | The recipe or prep batch named on a media link isn't one the key's owner can use |
 | 413 | `PAYLOAD_TOO_LARGE` | The uploaded file is too large |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | The uploaded file's type isn't supported |
 | 422 | `IMAGE_URL_FETCH_FAILED` | The image at `image_url` couldn't be fetched |
